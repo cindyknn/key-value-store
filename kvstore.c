@@ -212,11 +212,13 @@ get_entry(const char key[KEYSIZE], uint32_t *len, uint8_t **value)
 	 */
 	struct file_entry *active = hash_table_lookup(active_table, key);
 	struct file_entry *inactive = hash_table_lookup(inactive_table, key);
+	
+	// Check if the key exists in the active table.
 	if (active == NULL) {
+		// Check if the key exists in the inactive table.
 		if (inactive == NULL) {
 			return NOT_FOUND;
 		} else {
-			// *len = sizeof(hash_table_lookup(inactive_table, key)) / sizeof(uint8_t); ///IDK find Length???
 			*len = inactive->len;
 			*value = inactive->value;
 		}
@@ -256,19 +258,19 @@ set_entry(const char key[KEYSIZE], uint32_t len, uint8_t *value)
 	 * is still not enough space, then return NOT_ENOUGH_SPACE.
 	 */
 	
-	///Switch the active and inactive spaces: 
 /**
- *  When adding a new entry (set or delete) would reduce the unused space in the active half such that there is no longer
+ * Switch the active and inactive spaces: 
+ *   When adding a new entry (set or delete) would reduce the unused space in the active half such that there is no longer
  enough space for all of the live items from the inactive half (minus potentially the key-value pair that is
  being updated or deleted if it currently resides in the inactive half) to be logged in the active half, then you
  must switch the halves.
  */
 	uint64_t active_space_unused = active_space_end - next_entry;
 
-	///check inactive space, put value into struct and compute total size
-	///TODO?: REMOVE INACTIVE ONE & ADD CURR ONE
+	///put value into struct and compute total size
 
 	uint64_t moving_space = inactive_space_used + sizeof(op_type) + sizeof(struct file_entry) + padded_len;
+	// Minus the space of the inactive entry if it exists.
 	if (inactive_entry != NULL) {
 		moving_space -= file_entry_size(inactive_entry);
 	}
@@ -291,23 +293,23 @@ set_entry(const char key[KEYSIZE], uint32_t len, uint8_t *value)
 	 * active table.
 	 */
 	struct file_entry *entry = write_next_entry(OP_SET, key, value, len, padded_len);
-	// if (entry == NULL)
-	// 	return (SERVER_ERROR);
+	if (entry == NULL)
+		return (SERVER_ERROR);
 
 	///Q. Need remove entry in active hash table for set? TA: NO?
 	// struct file_entry *active_entry = hash_table_lookup(active_table, key);
 	// if (active_entry != NULL) {
 	// 	hash_table_remove(active_table, entry->key, NULL, NULL);
 	// } 
-	hash_table_insert(active_table, entry->key, entry);
-
+	if (hash_table_insert(active_table, entry->key, entry) != 0)
+		return (SERVER_ERROR);
 	
 	/* 
 	 * If the key was previously found in the inactive table, remove it
 	 * from the inactive table and update the size of the inactive space.
 	 */ 
 	if (inactive_entry != NULL) {
-		// assert(inactive_entry->op == OP_SET);
+		assert(inactive_entry->op == OP_SET);
 		uint32_t inactive_entry_size = file_entry_size(inactive_entry);
 		hash_table_remove(inactive_table, entry->key, NULL, NULL);
 		inactive_space_used -= inactive_entry_size;	
@@ -382,26 +384,11 @@ write_next_entry(op_type op, const char key[KEYSIZE], uint8_t *value,
 	 */
 	struct file_entry *entry = (struct file_entry *)next_entry;
 	
-	// Memory map the key.
-	// void *memkey = mmap((void *)entry->key, KEYSIZE, PROT_READ | PROT_WRITE,
-	// 	MAP_FIXED | MAP_SHARED, -1, 0); ///Q. strlen() or KEYSIZE???
-	// if (memkey == MAP_FAILED) {
-	// 	perror("mmap");
-	// 	exit(EXIT_FAILURE);
-	// }
-	// Write the new message to the mapped memory.
+	// Memcpy the key to the entry->key field in the mapped memory.
 	memcpy((void *)entry->key, key, strlen(key) + 1);
 
-	// Memory map the value.
-	size_t sizeval = padded_len;
-	// void *memval = mmap((void *)entry->value, sizeval, PROT_READ | PROT_WRITE,
-	// 	MAP_FIXED | MAP_SHARED, -1, 0);
-	// if (memval == MAP_FAILED) {
-	// 	perror("mmap");
-	// 	exit(EXIT_FAILURE);
-	// }
-	// Write the new message to the mapped memory.
-	memcpy((void *)entry->value, value, sizeval);
+	// Memcpy the value to the entry->value field in the mapped memory.
+	memcpy((void *)entry->value, value, padded_len);
 
 	entry->len = len;
 	entry->padded_len = padded_len;
@@ -410,7 +397,7 @@ write_next_entry(op_type op, const char key[KEYSIZE], uint8_t *value,
 	 * Write the new OP_EOS at the end of the active space and synchronize
 	 * everything after the new entry's op, including the new OP_EOS.
 	 */
-	*(op_type *)(next_entry + file_entry_size(entry)) = OP_EOS; ///Q. fix OP_EOS: need to insert struct file_entry or just cast address to op_type???
+	*(op_type *)(next_entry + file_entry_size(entry)) = OP_EOS;
 	sync_helper(next_entry + sizeof(op_type), file_entry_size(entry), MS_SYNC);
 
 	/*
@@ -469,8 +456,8 @@ switch_active_side(void)
 	hash_table_iterate(inactive_table, copy_entry, &data);
 	hash_table_destroy(inactive_table, NULL, NULL);
 
-	
-/** ///pdf
+
+/** 
  * Switching the halves requires the following steps:
  1. All of the live items in the inactive half must be logged in the active half and added to the active half’s
  hash table. Then, the hash table for the inactive half should be destroyed.
