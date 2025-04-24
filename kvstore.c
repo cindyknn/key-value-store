@@ -242,7 +242,7 @@ set_entry(const char key[KEYSIZE], uint32_t len, uint8_t *value)
 	 * Compute the padded length by rounding len up to the next multiple
 	 * of 8.
 	 */
-	uint32_t padded_len = (len + 7) & ~7;
+	uint32_t padded_len = 8 * ((len + 7) / 8);
 	
 	/*
 	 * Lookup the key in the inactive table.
