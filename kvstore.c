@@ -388,7 +388,7 @@ write_next_entry(op_type op, const char key[KEYSIZE], uint8_t *value,
 	memcpy((void *)entry->key, key, strlen(key) + 1);
 
 	// Memcpy the value to the entry->value field in the mapped memory.
-	memcpy((void *)entry->value, value, padded_len);
+	memcpy((void *)entry->value, value, len);
 
 	entry->len = len;
 	entry->padded_len = padded_len;
